@@ -1,5 +1,31 @@
 <script>
 (function(){
+var _fetch=window.fetch.bind(window),cache=null,loading=null,queue=Promise.resolve();
+function load(){if(cache)return Promise.resolve(cache);if(!loading)loading=_fetch('/api?action=get').then(r=>r.json()).then(j=>{cache=j.data||{};return cache});return loading}
+function persist(){queue=queue.then(()=>_fetch('/api?action=save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(cache)}).then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.error||'Save failed')}));return queue}
+function resp(data){return Promise.resolve(new Response(JSON.stringify({data:data}),{headers:{'content-type':'application/json'}}))}
+window.fetch=function(input,init){
+ var url=typeof input==='string'?input:(input&&input.url)||'';
+ if(url==='actions'||url.endsWith('/actions')){
+  var body={};try{body=JSON.parse(init.body)}catch(e){}
+  var a=body.action,args=body.args||{};
+  return load().then(function(db){
+   var col=args.collection||'items';db[col]=db[col]||[];
+   if(a==='records.list')return resp({records:db[col]});
+   if(a==='records.collections')return resp({collections:Object.keys(db).map(k=>({name:k,records:db[k].length}))});
+   if(a==='records.get'){var r=db[col].find(x=>x.id===args.id);return resp(r||null)}
+   if(a==='records.create'){var id='r'+Date.now()+Math.random().toString(36).slice(2,8);db[col].push({id:id,value:args.value});return persist().then(()=>resp({id:id,value:args.value}))}
+   if(a==='records.put'||a==='records.replace'){var i=db[col].findIndex(x=>x.id===args.id);if(i>=0)db[col][i].value=args.value;else db[col].push({id:args.id,value:args.value});return persist().then(()=>resp({id:args.id,value:args.value}))}
+   if(a==='records.delete'){db[col]=db[col].filter(x=>x.id!==args.id);return persist().then(()=>resp({deleted:true}))}
+   return resp(null);
+  });
+ }
+ return _fetch(input,init);
+};
+})();
+</script>
+<script>
+(function(){
 var K='ttf_pass',S='ttf_login';
 function hash(t){var h=0;for(var i=0;i<t.length;i++){h=(h<<5)-h+t.charCodeAt(i);h|=0}return 'h'+h}
 function lock(){
